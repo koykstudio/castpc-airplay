@@ -15,7 +15,8 @@ T=${TRIPLE:-aarch64-w64-mingw32}; P=$W/prefix-$T; mkdir -p $P
 if [ ! -f $P/lib/libcrypto.a ]; then
   OT=mingwarm64; [ "${T%%-*}" = x86_64 ] && OT=mingw64
   rm -rf $W/ossl-$T && mkdir -p $W/ossl-$T && tar xzf $W/dl/openssl-3.5.10.tar.gz -C $W/ossl-$T && cd $W/ossl-$T/openssl-3.5.10
-  ./Configure $OT no-shared no-asm no-tests no-apps no-docs --cross-compile-prefix=$T- --prefix=$P --libdir=lib > $W/openssl-$T.log 2>&1
+  CONF=; [ $OT = mingwarm64 ] && CONF=--config=$R/scripts/openssl-mingwarm64.conf   # OpenSSL 3.5 has no such target
+  ./Configure $OT $CONF no-shared no-asm no-tests no-apps no-docs --cross-compile-prefix=$T- --prefix=$P --libdir=lib > $W/openssl-$T.log 2>&1
   make -j8 build_libs >> $W/openssl-$T.log 2>&1 && make install_dev >> $W/openssl-$T.log 2>&1
 fi
 echo "openssl: $(ls -la $P/lib/libcrypto.a | awk '{print $5}') bytes"

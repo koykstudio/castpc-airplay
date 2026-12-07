@@ -27,6 +27,10 @@
  *    password <digits>|off   ask senders for this password (the app's PIN); re-advertises (TXT pw=true)
  *    name <name...>          advertise under a new name (the open connection stays)
  *    disconnect              end the open connection (the phone stops mirroring)
+ *    ping <token>            answered with the event "pong <token>" once the shared state and the output are free:
+ *                            the reader's watchdog (a phone sends no frames while its screen is still, so silence
+ *                            alone says nothing; no pong in time = this helper hangs). Helpers before 0.2.3
+ *                            answer "error command ping".
  *    replay                  (--replay) play the file again
  *    quit
  *  Stops when stdin closes, on "quit" or on Ctrl+C (the app holds our stdin; if the app dies, we end).
@@ -56,7 +60,7 @@
 #include <libavcodec/avcodec.h>
 #endif
 
-#define HELPER_VERSION "0.2.2"
+#define HELPER_VERSION "0.2.3"
 
 static void emit(char kind, uint64_t t, const void *p1, uint32_t n1, const void *p2, uint32_t n2);
 static void advertise(void);
@@ -249,6 +253,13 @@ static void command(char *line)
         advertise();
     } else if (!strcmp(line, "disconnect")) {
         do_disconnect();
+    } else if (!strcmp(line, "ping") || !strncmp(line, "ping ", 5)) {
+        /* Through the locks the connection's threads use: a deadlock there leaves the ping unanswered. */
+        char token[64] = { 0 };
+        if (line[4] == ' ') snprintf(token, sizeof(token), "%s", line + 5);
+        EnterCriticalSection(&state_lock);
+        LeaveCriticalSection(&state_lock);
+        event("pong %s", token[0] ? token : "-");
     } else if (!strcmp(line, "replay")) {
         if (replay_event) SetEvent(replay_event);
     } else if (!strcmp(line, "quit")) {
