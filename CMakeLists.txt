@@ -70,6 +70,10 @@ if (USE_DNS_SD OR ( APPLE AND NOT USE_MDNS ))
   if ( APPLE )	
        message ( STATUS "******** use \"cmake -DUSE_MDNS=1\" to build using UxPlay mdnsd code instead of Apple Bonjour" )	
   endif()
+elseif ( WIN32 AND NOT USE_MDNS )
+  # castpc-airplay: Windows' own mDNS responder (DnsServiceRegister), nothing to install, no second responder on 5353
+  message ( STATUS "******** using Windows DnsServiceRegister (lib/winsd) for Service Discovery; -DUSE_MDNS=1 for lib/mdnsd")
+  add_subdirectory( lib/winsd )
 else() 
   message ( STATUS "******** using internal minimal mDNSResponder implementation (lib/mdnsd) for Service Discovery")
   if (NOT APPLE)
@@ -82,6 +86,23 @@ add_subdirectory( lib/llhttp )
 add_subdirectory( lib/playfair )
 add_subdirectory( lib/fairplay_v2 )
 add_subdirectory( lib )
+
+# castpc-airplay (Cast to PC's helper): protocol + FairPlay + decryption only, the streams go out over a pipe.
+# -DCASTPC_HELPER_ONLY=ON builds just that (no GStreamer needed).
+option( CASTPC_HELPER_ONLY "build only the castpc-airplay helper, without GStreamer and uxplay" OFF )
+if ( WIN32 )
+  add_executable( castpc-airplay helper/castpc_airplay.c helper/sps_fixup.c )
+  target_include_directories( castpc-airplay PRIVATE lib helper )
+  target_link_libraries( castpc-airplay airplay )
+  # -DCASTPC_FFMPEG_DIR=<prefix of a static FFmpeg built with only the aac and alac decoders (LGPL)>: --pcm support
+  if ( CASTPC_FFMPEG_DIR )
+    target_compile_definitions( castpc-airplay PRIVATE CASTPC_PCM )
+    target_include_directories( castpc-airplay PRIVATE ${CASTPC_FFMPEG_DIR}/include )
+    target_link_libraries( castpc-airplay ${CASTPC_FFMPEG_DIR}/lib/libavcodec.a ${CASTPC_FFMPEG_DIR}/lib/libavutil.a bcrypt )
+  endif()
+  target_link_options( castpc-airplay PRIVATE -static -static-libgcc )
+endif()
+if ( NOT CASTPC_HELPER_ONLY )
 add_subdirectory( renderers )
 
 if  ( GST_MACOS )
@@ -94,6 +115,7 @@ target_link_libraries( uxplay renderers airplay )
 if (DBUS_FOUND)
       target_link_libraries( uxplay ${DBUS_LIBRARY})
 endif()
+endif() # NOT CASTPC_HELPER_ONLY
 
 
 if (ENABLE_ASAN)
@@ -157,7 +179,9 @@ else()
 endif()
 
 
-install( TARGETS  uxplay RUNTIME DESTINATION bin )
+if ( TARGET uxplay )
+  install( TARGETS  uxplay RUNTIME DESTINATION bin )
+endif()
 install( FILES uxplay.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1 )
 install( FILES README.md README.txt README.html LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR} ) 
 install( FILES lib/llhttp/LICENSE-MIT DESTINATION ${CMAKE_INSTALL_DOCDIR}/llhttp )
