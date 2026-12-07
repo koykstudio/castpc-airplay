@@ -56,7 +56,7 @@
 #include <libavcodec/avcodec.h>
 #endif
 
-#define HELPER_VERSION "0.2"
+#define HELPER_VERSION "0.2.2"
 
 static void emit(char kind, uint64_t t, const void *p1, uint32_t n1, const void *p2, uint32_t n2);
 static void advertise(void);
