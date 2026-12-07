@@ -93,7 +93,7 @@ option( CASTPC_HELPER_ONLY "build only the castpc-airplay helper, without GStrea
 if ( WIN32 )
   add_executable( castpc-airplay helper/castpc_airplay.c helper/sps_fixup.c )
   target_include_directories( castpc-airplay PRIVATE lib helper )
-  target_link_libraries( castpc-airplay airplay )
+  target_link_libraries( castpc-airplay airplay shell32 )
   # -DCASTPC_FFMPEG_DIR=<prefix of a static FFmpeg built with only the aac and alac decoders (LGPL)>: --pcm support
   if ( CASTPC_FFMPEG_DIR )
     target_compile_definitions( castpc-airplay PRIVATE CASTPC_PCM )

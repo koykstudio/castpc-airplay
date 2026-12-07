@@ -132,7 +132,13 @@ netutils_init_socket(unsigned short *port, int use_ipv6, int use_udp)
         goto cleanup;
     }
 
+#ifdef _WIN32
+    /* Windows' SO_REUSEADDR lets a second program take the same port silently (castpc-airplay: a port in use
+       must fail, so the app moves to its next port set). */
+    int ret = setsockopt(server_fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, &reuseaddr, sizeof (reuseaddr));
+#else
     int ret = setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &reuseaddr, sizeof (reuseaddr));
+#endif
     if (ret == -1) {
         goto cleanup;
     }
