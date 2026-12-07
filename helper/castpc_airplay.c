@@ -559,6 +559,8 @@ static void replay_once(void)
                 LeaveCriticalSection(&state_lock);
                 if (!pw_ok) { event("auth-failed"); break; }
                 if (!ask_admit(id, model, line + 15 + used)) break;
+                /* The stream goes on from here at its own pace: the time someone took to answer isn't caught up. */
+                start = now_ns() - (t > t0 ? t - t0 : 0);
                 continue;
             }
             if (!strcmp(line, "conn-init")) { conn_init(NULL); connected = true; continue; }
