@@ -926,6 +926,7 @@ http_handler_hls(raop_conn_t *conn,  http_request_t *request, http_response_t *r
     if (raop->current_video == -1) {
         logger_log(raop->logger, LOGGER_ERR,"airplay_video playlist  not found");
         http_response_init(response, "HTTP/1.1", 404, "Not Found");
+        http_response_add_header(response, "Content-Length", "0");   /* castpc-airplay: an empty reply says so (players waited for a body) */
         return;
     }
     const char *url = http_request_get_url(request);    
@@ -942,6 +943,7 @@ http_handler_hls(raop_conn_t *conn,  http_request_t *request, http_response_t *r
     airplay_video_t *airplay_video = (airplay_video_t *) hls_get_current_video(raop);
     if (!airplay_video) {
         http_response_init(response, "HTTP/1.1", 404, "Not Found");
+        http_response_add_header(response, "Content-Length", "0");   /* castpc-airplay: an empty reply says so (players waited for a body) */
         return;
     }
     if (!strcmp(url, "/master.m3u8")){
@@ -990,5 +992,6 @@ http_handler_hls(raop_conn_t *conn,  http_request_t *request, http_response_t *r
         http_response_add_header(response, "Content-Type", "application/x-mpegURL; charset=utf-8");
     } else if (*response_datalen == 0) {
         http_response_init(response, "HTTP/1.1", 404, "Not Found");
+        http_response_add_header(response, "Content-Length", "0");   /* castpc-airplay: an empty reply says so (players waited for a body) */
     }
 }

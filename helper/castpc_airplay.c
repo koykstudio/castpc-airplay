@@ -40,6 +40,8 @@
  *    replay                  (--replay) play the file again
  *    quit
  *  Stops when stdin closes, on "quit" or on Ctrl+C (the app holds our stdin; if the app dies, we end).
+ *  Events (0.2.5): "busy <ip>" when another device is turned away while one is connected. Each receiver advertises
+ *  its own "pi" (pairing identity, from --mac): two helpers on one PC no longer look like one device to iPhones.
  *  --hls: also take videos sent with AirPlay (YouTube's AirPlay button: HLS), not only mirroring.
  *  --h265: offer H.265 up to 3840x2160 (iPad and Mac senders send 4K then); the reader needs an H.265 decoder.
  *  Exit codes: 0 stopped, 2 usage, 3 DNS-SD, 4 RAOP, 5 DNS-SD registration, 6 ports in use, 7 pipe.
@@ -68,7 +70,7 @@
 #include <libavcodec/avcodec.h>
 #endif
 
-#define HELPER_VERSION "0.2.4"
+#define HELPER_VERSION "0.2.5"
 
 static void emit(char kind, uint64_t t, const void *p1, uint32_t n1, const void *p2, uint32_t n2);
 static void advertise(void);
@@ -457,6 +459,12 @@ static void video_reset(void *cls, reset_type_t type)
     if (hls_on && raop && type == RESET_TYPE_HLS_SHUTDOWN) raop_remove_hls_connections(raop);
     event("video-reset %d", (int) type);
 }
+/* 0.2.5: another device was turned away while one is connected (the reader can say why: e.g. two at once is Pro). */
+static void conn_busy(void *cls, const char *ipaddr)
+{
+    (void) cls;
+    event("busy %s", ipaddr ? ipaddr : "");
+}
 static void conn_init(void *cls)
 {
     (void) cls;
@@ -817,6 +825,7 @@ int main(int argc, char *argv[])
         cbs.video_reset = video_reset;
         cbs.video_set_codec_and_size = video_set_codec_and_size;
         cbs.conn_init = conn_init;
+        cbs.conn_busy = conn_busy;
         cbs.conn_destroy = conn_destroy;
         cbs.audio_flush = audio_flush;
         cbs.video_flush = video_flush;

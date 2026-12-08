@@ -105,6 +105,13 @@ dnssd_init(const char* name, int name_len, const char* hw_addr, int hw_addr_len,
     }
     memcpy(dnssd->name, name, name_len);
 
+    if (hw_addr_len >= 6) {
+        const unsigned char *h = (const unsigned char *) hw_addr;
+        snprintf(dnssd->pi, sizeof(dnssd->pi), "2e388006-13ba-4041-9a67-%02x%02x%02x%02x%02x%02x", h[0], h[1], h[2], h[3], h[4], h[5]);
+    } else {
+        snprintf(dnssd->pi, sizeof(dnssd->pi), "%s", AIRPLAY_PI);
+    }
+
     dnssd->hw_addr_len = hw_addr_len;
     dnssd->hw_addr = calloc(1, dnssd->hw_addr_len);
     if (!dnssd->hw_addr) {
@@ -187,4 +194,10 @@ void dnssd_set_airplay_features(dnssd_t *dnssd, int bit, int val) {
     } else {
         *features = *features & ~mask;
     }
+}
+
+const char *
+dnssd_get_pi(dnssd_t *dnssd)
+{
+    return dnssd->pi;
 }

@@ -299,7 +299,7 @@ dnssd_register_airplay(dnssd_t *dnssd_public, unsigned short port)
     if (txt_add(t, "deviceid", device_id) || txt_add(t, "features", features) ||
         txt_add(t, "pw", dnssd_public->pin_pw ? "true" : "false") || txt_add(t, "flags", "0x4") ||
         txt_add(t, "model", GLOBAL_MODEL) || txt_add(t, "pk", dnssd_public->pk) ||
-        txt_add(t, "pi", AIRPLAY_PI) || txt_add(t, "srcvers", AIRPLAY_SRCVERS) || txt_add(t, "vv", AIRPLAY_VV)) {
+        txt_add(t, "pi", dnssd_public->pi) || txt_add(t, "srcvers", AIRPLAY_SRCVERS) || txt_add(t, "vv", AIRPLAY_VV)) {
         return -1;
     }
     winsd_deregister(&dnssd->airplay);

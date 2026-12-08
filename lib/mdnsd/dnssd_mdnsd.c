@@ -163,7 +163,7 @@ static int dnssd_build_airplay_txt(dnssd_t *dnssd_public)
            mdnsd_txt_add(&dnssd->airplay_record, "flags", "0x4") ||
            mdnsd_txt_add(&dnssd->airplay_record, "model", GLOBAL_MODEL) ||
            mdnsd_txt_add(&dnssd->airplay_record, "pk", dnssd_public->pk) ||
-           mdnsd_txt_add(&dnssd->airplay_record, "pi", AIRPLAY_PI) ||
+           mdnsd_txt_add(&dnssd->airplay_record, "pi", dnssd_public->pi) ||
            mdnsd_txt_add(&dnssd->airplay_record, "srcvers", AIRPLAY_SRCVERS) ||
            mdnsd_txt_add(&dnssd->airplay_record, "vv", AIRPLAY_VV);
 }

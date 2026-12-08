@@ -284,6 +284,9 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
                     }
                 } else {
                     logger_log(raop->logger, LOGGER_WARNING, "rejecting new connection request from %s", ipaddr);
+                    if (raop->callbacks.conn_busy) {
+                        raop->callbacks.conn_busy(raop->callbacks.cls, ipaddr);
+                    }
                     *response = http_response_create();
                     http_response_init(*response, protocol, 409, "Conflict: Server is connected to another client");
                     goto finish;

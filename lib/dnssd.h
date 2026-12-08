@@ -47,6 +47,10 @@ typedef struct dnssd_s {
 
     unsigned char pin_pw;
     void *dnssd_private;
+
+    /* castpc-airplay: this receiver's own "pi" (pairing identity), made from its hardware address. UxPlay's single
+       fixed value made two receivers on one PC look like one device to iPhones (videos went to the wrong one). */
+    char pi[37];
   
 /* p2p support (macOS only) */
 #if defined(__APPLE__) && defined(UXPLAY_HAVE_APPLE_P2P)
@@ -72,6 +76,7 @@ DNSSD_API const char *dnssd_get_raop_txt(dnssd_t *dnssd, int *length);
 DNSSD_API const char *dnssd_get_airplay_txt(dnssd_t *dnssd, int *length);
 DNSSD_API const char *dnssd_get_name(dnssd_t *dnssd, int *length);
 DNSSD_API const char *dnssd_get_hw_addr(dnssd_t *dnssd, int *length);
+DNSSD_API const char *dnssd_get_pi(dnssd_t *dnssd);
 DNSSD_API void dnssd_set_airplay_features(dnssd_t *dnssd, int bit, int val);
 DNSSD_API uint64_t dnssd_get_airplay_features(dnssd_t *dnssd);
 DNSSD_API void dnssd_set_pk(dnssd_t *dnssd, char * pk_str);
