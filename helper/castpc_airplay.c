@@ -31,9 +31,17 @@
  *                            the reader's watchdog (a phone sends no frames while its screen is still, so silence
  *                            alone says nothing; no pong in time = this helper hangs). Helpers before 0.2.3
  *                            answer "error command ping".
+ *    playback <duration> <position> <rate> [ended]
+ *                            (--hls) where the reader's player is in the video the phone sent with AirPlay (YouTube):
+ *                            seconds, rate 0 paused / 1 playing; "ended" when it finished. The phone asks for it every
+ *                            second and shows it (its progress bar); the video's events are hls-play <url> start=<s>
+ *                            (the url is this helper's own proxy at http://localhost:<port>/...: play it with any HLS
+ *                            player), hls-scrub <s>, hls-rate <r>, hls-stop.
  *    replay                  (--replay) play the file again
  *    quit
  *  Stops when stdin closes, on "quit" or on Ctrl+C (the app holds our stdin; if the app dies, we end).
+ *  --hls: also take videos sent with AirPlay (YouTube's AirPlay button: HLS), not only mirroring.
+ *  --h265: offer H.265 up to 3840x2160 (iPad and Mac senders send 4K then); the reader needs an H.265 decoder.
  *  Exit codes: 0 stopped, 2 usage, 3 DNS-SD, 4 RAOP, 5 DNS-SD registration, 6 ports in use, 7 pipe.
  *
  *  --replay <stream.cpa>: no network; plays a captured stream (--dump's stream.cpa, or a synthetic one) into the
@@ -60,7 +68,7 @@
 #include <libavcodec/avcodec.h>
 #endif
 
-#define HELPER_VERSION "0.2.3"
+#define HELPER_VERSION "0.2.4"
 
 static void emit(char kind, uint64_t t, const void *p1, uint32_t n1, const void *p2, uint32_t n2);
 static void advertise(void);
@@ -73,6 +81,11 @@ static char adv_name[256];            /* the name we advertise */
 static char hw_addr[6];
 static char password[16];             /* "" = no password */
 static CRITICAL_SECTION state_lock;   /* adv_name, password, dnssd swaps, admission */
+static bool hls_on, h265_on;
+/* --hls: where the reader's player is (the "playback" command), for the phone's progress bar. */
+static double hls_duration, hls_position;
+static float hls_rate;
+static bool hls_ended;
 static unsigned short ready_port;     /* set once listening (0 in replay) */
 static bool replay_mode;
 static volatile LONG open_conns;
@@ -260,6 +273,13 @@ static void command(char *line)
         EnterCriticalSection(&state_lock);
         LeaveCriticalSection(&state_lock);
         event("pong %s", token[0] ? token : "-");
+    } else if (!strncmp(line, "playback ", 9)) {
+        double d = 0, p = 0; float r = 0; char ended[16] = { 0 };
+        if (sscanf(line + 9, "%lf %lf %f %15s", &d, &p, &r, ended) >= 3) {
+            EnterCriticalSection(&state_lock);
+            hls_duration = d; hls_position = p; hls_rate = r; hls_ended = !strcmp(ended, "ended");
+            LeaveCriticalSection(&state_lock);
+        }
     } else if (!strcmp(line, "replay")) {
         if (replay_event) SetEvent(replay_event);
     } else if (!strcmp(line, "quit")) {
@@ -308,6 +328,9 @@ static dnssd_t *make_dnssd(const char *name, bool pw)
     static const int on_bits[] = { 1, 2, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 27, 28, 30 };
     for (int b = 0; b < 32; b++) dnssd_set_airplay_features(d, b, 0);
     for (size_t k = 0; k < sizeof(on_bits) / sizeof(on_bits[0]); k++) dnssd_set_airplay_features(d, on_bits[k], 1);
+    /* --hls: AirPlay video (bit 0) and HTTP Live Streaming (bit 4), as UxPlay -hls; --h265: bit 42, as UxPlay -h265. */
+    if (hls_on) { dnssd_set_airplay_features(d, 0, 1); dnssd_set_airplay_features(d, 4, 1); }
+    if (h265_on) dnssd_set_airplay_features(d, 42, 1);
     return d;
 }
 
@@ -425,7 +448,15 @@ static int video_set_codec_and_size(void *cls, video_codec_t codec, unsigned sho
     return 0;
 }
 
-static void video_reset(void *cls, reset_type_t type) { (void) cls; have_offset = false; event("video-reset %d", (int) type); }
+static void video_reset(void *cls, reset_type_t type)
+{
+    (void) cls;
+    have_offset = false;
+    /* The video sent with AirPlay ends (as UxPlay's video_reset): its proxy and its connections go. */
+    if (hls_on && raop && (type == RESET_TYPE_NOHOLD || type == RESET_TYPE_HLS_SHUTDOWN)) raop_destroy_airplay_video(raop, -1);
+    if (hls_on && raop && type == RESET_TYPE_HLS_SHUTDOWN) raop_remove_hls_connections(raop);
+    event("video-reset %d", (int) type);
+}
 static void conn_init(void *cls)
 {
     (void) cls;
@@ -514,13 +545,40 @@ static const char *passwd(void *cls, int *len)
 static void on_video_play(void *cls, const char *location, const float start)
 {
     (void) cls;
+    EnterCriticalSection(&state_lock);
+    hls_duration = 0; hls_position = start; hls_rate = 1; hls_ended = false;
+    LeaveCriticalSection(&state_lock);
     event("hls-play %s start=%.2f", location, start);
 }
 static void on_video_stop(void *cls) { (void) cls; event("hls-stop"); }
 static void on_video_scrub(void *cls, const float p) { (void) cls; event("hls-scrub %.2f", p); }
 static void on_video_rate(void *cls, const float r) { (void) cls; event("hls-rate %.2f", r); }
-static float on_video_playlist_remove(void *cls) { (void) cls; return 0.0f; }
-static void on_video_acquire_playback_info(void *cls, playback_info_t *pi) { (void) cls; (void) pi; }
+static float on_video_playlist_remove(void *cls)
+{
+    (void) cls;
+    EnterCriticalSection(&state_lock);
+    float p = (float) hls_position;
+    LeaveCriticalSection(&state_lock);
+    event("hls-rate 0.00");   /* the next item replaces this one: pause it (as UxPlay does) */
+    return p;
+}
+/* The phone asks about once a second (its progress bar): what the reader's player last said ("playback"). */
+static void on_video_acquire_playback_info(void *cls, playback_info_t *pi)
+{
+    (void) cls;
+    EnterCriticalSection(&state_lock);
+    pi->duration = hls_duration;
+    pi->position = hls_position;
+    pi->seek_start = 0;
+    pi->seek_duration = hls_duration;
+    pi->rate = hls_rate;
+    pi->ready_to_play = true;
+    pi->playback_buffer_empty = false;
+    pi->playback_buffer_full = true;
+    pi->playback_likely_to_keep_up = true;
+    if (hls_ended) { pi->position = -1.0; pi->duration = -1.0; }   /* finished: UxPlay's way of saying so */
+    LeaveCriticalSection(&state_lock);
+}
 
 /* ---------- replay (tests) ---------- */
 
@@ -655,7 +713,7 @@ int main(int argc, char *argv[])
     const char *name = "Cast to PC", *mac = "02:63:61:73:74:70", *keyfile = "", *dump_dir = NULL;
     unsigned short display[5] = { 1920, 1080, 60, 60, 0 };
     unsigned short tcp[3] = { 0, 0, 0 }, udp[3] = { 0, 0, 0 };
-    bool want_pipe = false, stdin_watch = true;
+    bool want_pipe = false, stdin_watch = true, size_given = false;
     InitializeCriticalSection(&out_lock);
     InitializeCriticalSection(&state_lock);
     admit_event = CreateEventA(NULL, TRUE, FALSE, NULL);
@@ -679,7 +737,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--key") && v) { keyfile = v; i++; }
         else if (!strcmp(a, "--pipe") && v) { snprintf(pipe_name, sizeof(pipe_name), "\\\\.\\pipe\\%s", v); want_pipe = true; i++; }
         else if (!strcmp(a, "--dump") && v) { dump_dir = v; i++; }
-        else if (!strcmp(a, "--size") && v) { sscanf(v, "%hux%hu", &display[0], &display[1]); i++; }
+        else if (!strcmp(a, "--size") && v) { sscanf(v, "%hux%hu", &display[0], &display[1]); size_given = true; i++; }
         else if (!strcmp(a, "--fps") && v) { display[3] = (unsigned short) atoi(v); i++; }
         else if (!strcmp(a, "--ports") && v) {
             /* --ports base: TCP base, base+1, base+2 and UDP base, base+1, base+2 (fixed, for firewall rules) */
@@ -689,6 +747,8 @@ int main(int argc, char *argv[])
         else if (!strcmp(a, "--debug")) log_level = LOGGER_DEBUG;
         else if (!strcmp(a, "--no-sps-fix")) sps_fix = false;
         else if (!strcmp(a, "--pcm")) want_pcm = true;
+        else if (!strcmp(a, "--hls")) hls_on = true;
+        else if (!strcmp(a, "--h265")) { h265_on = true; if (!size_given) { display[0] = 3840; display[1] = 2160; } }
 #ifdef CASTPC_PCM
         else if (!strcmp(a, "--selftest-audio") && i + 3 < argc) {
             /* --selftest-audio <frames file: u16 length + frame, repeated> <ct> <out.pcm>: decode as the pipe would */
@@ -785,6 +845,7 @@ int main(int argc, char *argv[])
         raop_set_plist(raop, "height", display[1]);
         raop_set_plist(raop, "refreshRate", display[2]);
         raop_set_plist(raop, "maxFPS", display[3]);
+        if (hls_on) { raop_set_plist(raop, "hls", 1); raop_set_lang(raop, "", "", "en"); }
         raop_set_tcp_ports(raop, tcp);
         raop_set_udp_ports(raop, udp);
         unsigned short port = raop_get_port(raop);
